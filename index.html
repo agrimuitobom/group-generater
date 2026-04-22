@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>グループ分けアプリ</title>
+<style>
+  :root {
+    --primary: #3b82f6;
+    --primary-dark: #2563eb;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --accent: #10b981;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 20px;
+    line-height: 1.6;
+  }
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 1.6rem;
+    margin: 0 0 8px;
+  }
+  .subtitle {
+    color: var(--muted);
+    margin: 0 0 24px;
+    font-size: 0.9rem;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 1.1rem;
+    margin: 0 0 16px;
+  }
+  .row {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 160px;
+  }
+  label {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  input[type="number"], input[type="text"], textarea, select {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 1rem;
+    font-family: inherit;
+    background: white;
+  }
+  input:focus, textarea:focus, select:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  }
+  textarea {
+    min-height: 80px;
+    resize: vertical;
+  }
+  button {
+    padding: 10px 20px;
+    background: var(--primary);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s;
+  }
+  button:hover { background: var(--primary-dark); }
+  button.secondary {
+    background: white;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  button.secondary:hover { background: var(--bg); }
+  button.danger {
+    background: white;
+    color: var(--danger);
+    border: 1px solid var(--border);
+  }
+  button.danger:hover { background: #fef2f2; }
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+  }
+  .group {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .group-title {
+    font-weight: 700;
+    color: var(--primary-dark);
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--primary);
+  }
+  .group-members {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .member {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+  .stats {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin-top: 12px;
+  }
+  .history-item {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .history-date {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .history-summary {
+    font-size: 0.9rem;
+  }
+  .hidden { display: none; }
+  .empty {
+    color: var(--muted);
+    font-size: 0.9rem;
+    text-align: center;
+    padding: 20px;
+  }
+  .notice {
+    padding: 10px 12px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    font-size: 0.9rem;
+  }
+  .notice.ok {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+  }
+  .notice.warn {
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fde68a;
+  }
+  details summary {
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  @media print {
+    body { background: white; padding: 0; }
+    .card.no-print, .no-print { display: none !important; }
+    .group { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>グループ分けアプリ</h1>
+  <p class="subtitle">出席番号をランダムにグループ分け。過去と同じ組み合わせになりにくいように調整します。</p>
+
+  <div class="card no-print">
+    <h2>設定</h2>
+    <div class="row">
+      <div class="field">
+        <label for="mode">生徒の指定方法</label>
+        <select id="mode">
+          <option value="count">人数を指定(1〜N)</option>
+          <option value="list">出席番号を入力</option>
+          <option value="absent">欠席者を除外</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="count-fields" class="row" style="margin-top:12px;">
+      <div class="field">
+        <label for="total">生徒数</label>
+        <input type="number" id="total" min="1" max="200" value="40">
+      </div>
+    </div>
+
+    <div id="absent-fields" class="row hidden" style="margin-top:12px;">
+      <div class="field">
+        <label for="total-absent">総生徒数</label>
+        <input type="number" id="total-absent" min="1" max="200" value="40">
+      </div>
+      <div class="field" style="flex: 2 1 300px;">
+        <label for="absent-list">欠席番号(カンマ・スペース区切り)</label>
+        <input type="text" id="absent-list" placeholder="例: 3, 12, 25">
+      </div>
+    </div>
+
+    <div id="list-fields" class="row hidden" style="margin-top:12px;">
+      <div class="field" style="flex: 1 1 100%;">
+        <label for="number-list">出席番号(カンマ・スペース・改行区切り)</label>
+        <textarea id="number-list" placeholder="例: 1, 2, 3, 5, 7..."></textarea>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:12px;">
+      <div class="field">
+        <label for="group-mode">グループ指定</label>
+        <select id="group-mode">
+          <option value="groups">グループ数</option>
+          <option value="per-group">1グループあたりの人数</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="group-value" id="group-value-label">グループ数</label>
+        <input type="number" id="group-value" min="1" max="50" value="8">
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="generate">グループ分けする</button>
+      <button id="regenerate" class="secondary">別の組み合わせで再生成</button>
+    </div>
+  </div>
+
+  <div id="result" class="card hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+      <h2 style="margin:0;">結果</h2>
+      <div class="btn-row no-print" style="margin:0;">
+        <button id="save" class="secondary">履歴に保存</button>
+        <button id="print" class="secondary">印刷</button>
+      </div>
+    </div>
+    <div id="notice"></div>
+    <div id="groups" class="groups"></div>
+    <div id="stats" class="stats"></div>
+  </div>
+
+  <div class="card no-print">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h2 style="margin:0;">履歴</h2>
+      <button id="clear-history" class="danger">すべて削除</button>
+    </div>
+    <div id="history"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'group-generator-history-v1';
+  const MAX_HISTORY = 20;
+
+  const $ = (id) => document.getElementById(id);
+
+  let currentResult = null;
+
+  // --- UI mode switching ---
+  $('mode').addEventListener('change', () => {
+    const mode = $('mode').value;
+    $('count-fields').classList.toggle('hidden', mode !== 'count');
+    $('list-fields').classList.toggle('hidden', mode !== 'list');
+    $('absent-fields').classList.toggle('hidden', mode !== 'absent');
+  });
+
+  $('group-mode').addEventListener('change', () => {
+    $('group-value-label').textContent =
+      $('group-mode').value === 'groups' ? 'グループ数' : '1グループあたりの人数';
+  });
+
+  // --- Input parsing ---
+  function parseNumbers(text) {
+    return [...new Set(
+      text.split(/[\s,、]+/)
+        .map(s => s.trim())
+        .filter(s => s.length > 0)
+        .map(s => parseInt(s, 10))
+        .filter(n => Number.isInteger(n) && n > 0)
+    )].sort((a, b) => a - b);
+  }
+
+  function getStudents() {
+    const mode = $('mode').value;
+    if (mode === 'count') {
+      const n = parseInt($('total').value, 10);
+      if (!n || n < 1) throw new Error('生徒数を1以上で入力してください');
+      return Array.from({ length: n }, (_, i) => i + 1);
+    }
+    if (mode === 'list') {
+      const nums = parseNumbers($('number-list').value);
+      if (nums.length === 0) throw new Error('出席番号を入力してください');
+      return nums;
+    }
+    if (mode === 'absent') {
+      const total = parseInt($('total-absent').value, 10);
+      if (!total || total < 1) throw new Error('総生徒数を1以上で入力してください');
+      const absent = new Set(parseNumbers($('absent-list').value));
+      const result = [];
+      for (let i = 1; i <= total; i++) {
+        if (!absent.has(i)) result.push(i);
+      }
+      if (result.length === 0) throw new Error('出席している生徒がいません');
+      return result;
+    }
+  }
+
+  function getGroupCount(studentCount) {
+    const val = parseInt($('group-value').value, 10);
+    if (!val || val < 1) throw new Error('グループ数または人数を入力してください');
+    if ($('group-mode').value === 'groups') {
+      if (val > studentCount) throw new Error('グループ数が生徒数より多いです');
+      return val;
+    } else {
+      return Math.max(1, Math.ceil(studentCount / val));
+    }
+  }
+
+  // --- Randomization ---
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function assignToGroups(students, groupCount) {
+    const shuffled = shuffle(students);
+    const groups = Array.from({ length: groupCount }, () => []);
+    shuffled.forEach((student, i) => {
+      groups[i % groupCount].push(student);
+    });
+    return groups.map(g => g.sort((a, b) => a - b));
+  }
+
+  // --- History & pair-score ---
+  function loadHistory() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    } catch { return []; }
+  }
+
+  function saveHistory(history) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history.slice(0, MAX_HISTORY)));
+  }
+
+  function pairKey(a, b) {
+    return a < b ? `${a}-${b}` : `${b}-${a}`;
+  }
+
+  function buildPairCounts(history) {
+    const counts = new Map();
+    history.forEach(entry => {
+      entry.groups.forEach(group => {
+        for (let i = 0; i < group.length; i++) {
+          for (let j = i + 1; j < group.length; j++) {
+            const k = pairKey(group[i], group[j]);
+            counts.set(k, (counts.get(k) || 0) + 1);
+          }
+        }
+      });
+    });
+    return counts;
+  }
+
+  function scoreAssignment(groups, pairCounts) {
+    // Lower is better. Sum of (pair count)^2 to strongly penalize frequent repeats.
+    let score = 0;
+    groups.forEach(group => {
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length; j++) {
+          const c = pairCounts.get(pairKey(group[i], group[j])) || 0;
+          score += c * c;
+        }
+      }
+    });
+    return score;
+  }
+
+  function generateBestAssignment(students, groupCount, pairCounts, iterations = 300) {
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < iterations; i++) {
+      const candidate = assignToGroups(students, groupCount);
+      const s = scoreAssignment(candidate, pairCounts);
+      if (s < bestScore) {
+        bestScore = s;
+        best = candidate;
+        if (s === 0 && i > 30) break; // good enough
+      }
+    }
+    return { groups: best, score: bestScore };
+  }
+
+  // --- Render ---
+  function renderGroups(groups) {
+    const container = $('groups');
+    container.innerHTML = '';
+    groups.forEach((group, i) => {
+      const div = document.createElement('div');
+      div.className = 'group';
+      const title = document.createElement('div');
+      title.className = 'group-title';
+      title.textContent = `グループ ${i + 1} (${group.length}人)`;
+      const members = document.createElement('div');
+      members.className = 'group-members';
+      group.forEach(num => {
+        const span = document.createElement('span');
+        span.className = 'member';
+        span.textContent = num;
+        members.appendChild(span);
+      });
+      div.appendChild(title);
+      div.appendChild(members);
+      container.appendChild(div);
+    });
+  }
+
+  function renderNotice(score, historyCount) {
+    const el = $('notice');
+    if (historyCount === 0) {
+      el.innerHTML = '<div class="notice ok">初回のグループ分けです</div>';
+    } else if (score === 0) {
+      el.innerHTML = `<div class="notice ok">過去 ${historyCount} 回と重複するペアなし</div>`;
+    } else {
+      el.innerHTML = `<div class="notice warn">過去のペア重複スコア: ${score}(小さいほど良い)</div>`;
+    }
+  }
+
+  function renderStats(students, groups) {
+    const sizes = groups.map(g => g.length);
+    $('stats').textContent = `合計 ${students.length} 人 / ${groups.length} グループ(${Math.min(...sizes)}〜${Math.max(...sizes)}人)`;
+  }
+
+  function renderHistory() {
+    const history = loadHistory();
+    const container = $('history');
+    if (history.length === 0) {
+      container.innerHTML = '<div class="empty">まだ履歴がありません</div>';
+      return;
+    }
+    container.innerHTML = '';
+    history.forEach((entry, idx) => {
+      const div = document.createElement('div');
+      div.className = 'history-item';
+      const date = new Date(entry.date);
+      const dateStr = `${date.getFullYear()}/${date.getMonth()+1}/${date.getDate()} ${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
+      const detail = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.innerHTML = `<span class="history-date">${dateStr}</span> — <span class="history-summary">${entry.students.length}人 / ${entry.groups.length}グループ</span>`;
+      detail.appendChild(summary);
+      const body = document.createElement('div');
+      body.style.marginTop = '8px';
+      body.style.fontSize = '0.85rem';
+      body.innerHTML = entry.groups.map((g, i) => `<div><b>G${i+1}:</b> ${g.join(', ')}</div>`).join('');
+      detail.appendChild(body);
+      const actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '4px';
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '削除';
+      delBtn.className = 'danger';
+      delBtn.style.padding = '4px 10px';
+      delBtn.style.fontSize = '0.85rem';
+      delBtn.addEventListener('click', () => {
+        const h = loadHistory();
+        h.splice(idx, 1);
+        saveHistory(h);
+        renderHistory();
+      });
+      actions.appendChild(delBtn);
+      div.appendChild(detail);
+      div.appendChild(actions);
+      container.appendChild(div);
+    });
+  }
+
+  // --- Actions ---
+  function generate() {
+    try {
+      const students = getStudents();
+      const groupCount = getGroupCount(students.length);
+      const history = loadHistory();
+      const pairCounts = buildPairCounts(history);
+      const { groups, score } = generateBestAssignment(students, groupCount, pairCounts);
+      currentResult = { students, groups, date: new Date().toISOString() };
+      $('result').classList.remove('hidden');
+      renderGroups(groups);
+      renderNotice(score, history.length);
+      renderStats(students, groups);
+      $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  $('generate').addEventListener('click', generate);
+  $('regenerate').addEventListener('click', generate);
+
+  $('save').addEventListener('click', () => {
+    if (!currentResult) return;
+    const history = loadHistory();
+    history.unshift(currentResult);
+    saveHistory(history);
+    renderHistory();
+    alert('履歴に保存しました');
+  });
+
+  $('print').addEventListener('click', () => window.print());
+
+  $('clear-history').addEventListener('click', () => {
+    if (confirm('すべての履歴を削除しますか?')) {
+      localStorage.removeItem(STORAGE_KEY);
+      renderHistory();
+    }
+  });
+
+  // Initial render
+  renderHistory();
+})();
+</script>
+</body>
+</html>
