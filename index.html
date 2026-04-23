@@ -131,6 +131,22 @@
     padding-bottom: 6px;
     border-bottom: 2px solid var(--primary);
   }
+  .group-attr-summary {
+    font-size: 0.75rem;
+    color: var(--muted);
+    font-weight: 500;
+    margin-top: 4px;
+  }
+  .attr-chip {
+    display: inline-block;
+    font-size: 0.7rem;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-left: 4px;
+    color: var(--muted);
+  }
   .group-members {
     display: flex;
     flex-wrap: wrap;
@@ -216,6 +232,7 @@
           <option value="count">人数を指定(1〜N)</option>
           <option value="list">出席番号を入力</option>
           <option value="absent">欠席者を除外</option>
+          <option value="roster">名簿(氏名・属性付き)</option>
         </select>
       </div>
     </div>
@@ -242,6 +259,24 @@
       <div class="field" style="flex: 1 1 100%;">
         <label for="number-list">出席番号(カンマ・スペース・改行区切り)</label>
         <textarea id="number-list" placeholder="例: 1, 2, 3, 5, 7..."></textarea>
+      </div>
+    </div>
+
+    <div id="roster-fields" class="row hidden" style="margin-top:12px;">
+      <div class="field" style="flex: 1 1 100%;">
+        <label for="roster-text">名簿(CSV形式:番号,氏名,属性...)</label>
+        <textarea id="roster-text" style="min-height:160px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9rem;" placeholder="番号,氏名,性別,レベル
+1,山田太郎,男,A
+2,佐藤花子,女,B
+3,鈴木一郎,男,A"></textarea>
+        <div style="font-size: 0.8rem; color: var(--muted); margin-top: 4px;">
+          1行目のヘッダーは任意。番号だけ必須。氏名・属性(性別・レベル等)は省略可。属性を入れると各グループへ均等配分します。
+        </div>
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" id="roster-sample" class="secondary" style="padding: 6px 12px; font-size: 0.85rem;">サンプルを挿入</button>
+          <button type="button" id="roster-save" class="secondary" style="padding: 6px 12px; font-size: 0.85rem;">名簿を保存</button>
+          <button type="button" id="roster-load" class="secondary" style="padding: 6px 12px; font-size: 0.85rem;">保存した名簿を読み込み</button>
+        </div>
       </div>
     </div>
 
@@ -290,7 +325,9 @@
 <script>
 (() => {
   const STORAGE_KEY = 'group-generator-history-v1';
+  const ROSTER_KEY = 'group-generator-roster-v1';
   const MAX_HISTORY = 20;
+  const ATTR_WEIGHT = 8;
 
   const $ = (id) => document.getElementById(id);
 
@@ -302,6 +339,7 @@
     $('count-fields').classList.toggle('hidden', mode !== 'count');
     $('list-fields').classList.toggle('hidden', mode !== 'list');
     $('absent-fields').classList.toggle('hidden', mode !== 'absent');
+    $('roster-fields').classList.toggle('hidden', mode !== 'roster');
   });
 
   $('group-mode').addEventListener('change', () => {
@@ -320,17 +358,58 @@
     )].sort((a, b) => a - b);
   }
 
+  function splitCsvLine(line) {
+    return line.split(/[,\t、]/).map(s => s.trim());
+  }
+
+  function parseRoster(text) {
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length === 0) throw new Error('名簿を入力してください');
+
+    const firstFields = splitCsvLine(lines[0]);
+    const firstIsHeader = !/^\d+$/.test(firstFields[0]);
+    let headers, dataLines;
+    if (firstIsHeader) {
+      headers = firstFields;
+      dataLines = lines.slice(1);
+    } else {
+      const maxCols = Math.max(...lines.map(l => splitCsvLine(l).length));
+      headers = ['番号', '氏名'];
+      for (let i = 2; i < maxCols; i++) headers.push(`属性${i - 1}`);
+      dataLines = lines;
+    }
+
+    const students = [];
+    const seen = new Set();
+    for (const line of dataLines) {
+      const fields = splitCsvLine(line);
+      const id = parseInt(fields[0], 10);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      if (seen.has(id)) throw new Error(`出席番号 ${id} が重複しています`);
+      seen.add(id);
+      const name = (fields[1] || '').trim();
+      const attrs = {};
+      for (let i = 2; i < headers.length; i++) {
+        const val = (fields[i] || '').trim();
+        if (val) attrs[headers[i]] = val;
+      }
+      students.push({ id, name, attrs });
+    }
+    if (students.length === 0) throw new Error('有効な生徒データがありません');
+    return students.sort((a, b) => a.id - b.id);
+  }
+
   function getStudents() {
     const mode = $('mode').value;
     if (mode === 'count') {
       const n = parseInt($('total').value, 10);
       if (!n || n < 1) throw new Error('生徒数を1以上で入力してください');
-      return Array.from({ length: n }, (_, i) => i + 1);
+      return Array.from({ length: n }, (_, i) => ({ id: i + 1, name: '', attrs: {} }));
     }
     if (mode === 'list') {
       const nums = parseNumbers($('number-list').value);
       if (nums.length === 0) throw new Error('出席番号を入力してください');
-      return nums;
+      return nums.map(n => ({ id: n, name: '', attrs: {} }));
     }
     if (mode === 'absent') {
       const total = parseInt($('total-absent').value, 10);
@@ -338,10 +417,13 @@
       const absent = new Set(parseNumbers($('absent-list').value));
       const result = [];
       for (let i = 1; i <= total; i++) {
-        if (!absent.has(i)) result.push(i);
+        if (!absent.has(i)) result.push({ id: i, name: '', attrs: {} });
       }
       if (result.length === 0) throw new Error('出席している生徒がいません');
       return result;
+    }
+    if (mode === 'roster') {
+      return parseRoster($('roster-text').value);
     }
   }
 
@@ -372,7 +454,7 @@
     shuffled.forEach((student, i) => {
       groups[i % groupCount].push(student);
     });
-    return groups.map(g => g.sort((a, b) => a - b));
+    return groups.map(g => g.sort((a, b) => a.id - b.id));
   }
 
   // --- History & pair-score ---
@@ -394,9 +476,10 @@
     const counts = new Map();
     history.forEach(entry => {
       entry.groups.forEach(group => {
-        for (let i = 0; i < group.length; i++) {
-          for (let j = i + 1; j < group.length; j++) {
-            const k = pairKey(group[i], group[j]);
+        const ids = group.map(s => typeof s === 'object' ? s.id : s);
+        for (let i = 0; i < ids.length; i++) {
+          for (let j = i + 1; j < ids.length; j++) {
+            const k = pairKey(ids[i], ids[j]);
             counts.set(k, (counts.get(k) || 0) + 1);
           }
         }
@@ -405,13 +488,12 @@
     return counts;
   }
 
-  function scoreAssignment(groups, pairCounts) {
-    // Lower is better. Sum of (pair count)^2 to strongly penalize frequent repeats.
+  function scorePairs(groups, pairCounts) {
     let score = 0;
     groups.forEach(group => {
       for (let i = 0; i < group.length; i++) {
         for (let j = i + 1; j < group.length; j++) {
-          const c = pairCounts.get(pairKey(group[i], group[j])) || 0;
+          const c = pairCounts.get(pairKey(group[i].id, group[j].id)) || 0;
           score += c * c;
         }
       }
@@ -419,22 +501,78 @@
     return score;
   }
 
-  function generateBestAssignment(students, groupCount, pairCounts, iterations = 300) {
+  function collectAttrValues(students) {
+    const map = {};
+    students.forEach(s => {
+      Object.entries(s.attrs || {}).forEach(([k, v]) => {
+        if (!map[k]) map[k] = new Set();
+        map[k].add(v);
+      });
+    });
+    return map;
+  }
+
+  function scoreAttrs(groups, students) {
+    const keyValues = collectAttrValues(students);
+    const keys = Object.keys(keyValues);
+    if (keys.length === 0) return 0;
+    const G = groups.length;
+    let score = 0;
+    keys.forEach(key => {
+      keyValues[key].forEach(val => {
+        const total = students.filter(s => s.attrs[key] === val).length;
+        const ideal = total / G;
+        groups.forEach(group => {
+          const count = group.filter(s => s.attrs[key] === val).length;
+          const dev = count - ideal;
+          score += dev * dev;
+        });
+      });
+    });
+    return score;
+  }
+
+  function scoreAssignment(groups, pairCounts, students) {
+    return scorePairs(groups, pairCounts) + scoreAttrs(groups, students) * ATTR_WEIGHT;
+  }
+
+  function generateBestAssignment(students, groupCount, pairCounts, iterations = 400) {
     let best = null;
     let bestScore = Infinity;
+    let bestPair = 0, bestAttr = 0;
     for (let i = 0; i < iterations; i++) {
       const candidate = assignToGroups(students, groupCount);
-      const s = scoreAssignment(candidate, pairCounts);
+      const pairS = scorePairs(candidate, pairCounts);
+      const attrS = scoreAttrs(candidate, students);
+      const s = pairS + attrS * ATTR_WEIGHT;
       if (s < bestScore) {
         bestScore = s;
+        bestPair = pairS;
+        bestAttr = attrS;
         best = candidate;
-        if (s === 0 && i > 30) break; // good enough
+        if (s === 0 && i > 40) break;
       }
     }
-    return { groups: best, score: bestScore };
+    return { groups: best, score: bestScore, pairScore: bestPair, attrScore: bestAttr };
   }
 
   // --- Render ---
+  function buildGroupAttrSummary(group) {
+    const counts = {};
+    group.forEach(s => {
+      Object.entries(s.attrs || {}).forEach(([k, v]) => {
+        if (!counts[k]) counts[k] = {};
+        counts[k][v] = (counts[k][v] || 0) + 1;
+      });
+    });
+    const keys = Object.keys(counts);
+    if (keys.length === 0) return null;
+    return keys.map(k => {
+      const pairs = Object.entries(counts[k]).map(([v, c]) => `${v}:${c}`).join(' ');
+      return `${k} [${pairs}]`;
+    }).join(' / ');
+  }
+
   function renderGroups(groups) {
     const container = $('groups');
     container.innerHTML = '';
@@ -444,12 +582,26 @@
       const title = document.createElement('div');
       title.className = 'group-title';
       title.textContent = `グループ ${i + 1} (${group.length}人)`;
+      const attrSummary = buildGroupAttrSummary(group);
+      if (attrSummary) {
+        const sum = document.createElement('div');
+        sum.className = 'group-attr-summary';
+        sum.textContent = attrSummary;
+        title.appendChild(sum);
+      }
       const members = document.createElement('div');
       members.className = 'group-members';
-      group.forEach(num => {
+      group.forEach(s => {
         const span = document.createElement('span');
         span.className = 'member';
-        span.textContent = num;
+        span.textContent = s.name ? `${s.id} ${s.name}` : String(s.id);
+        const attrParts = Object.values(s.attrs || {});
+        if (attrParts.length > 0) {
+          const chip = document.createElement('span');
+          chip.className = 'attr-chip';
+          chip.textContent = attrParts.join('/');
+          span.appendChild(chip);
+        }
         members.appendChild(span);
       });
       div.appendChild(title);
@@ -458,15 +610,24 @@
     });
   }
 
-  function renderNotice(score, historyCount) {
+  function renderNotice(pairScore, attrScore, historyCount, hasAttrs) {
     const el = $('notice');
+    const parts = [];
     if (historyCount === 0) {
-      el.innerHTML = '<div class="notice ok">初回のグループ分けです</div>';
-    } else if (score === 0) {
-      el.innerHTML = `<div class="notice ok">過去 ${historyCount} 回と重複するペアなし</div>`;
+      parts.push('<div class="notice ok">初回のグループ分けです</div>');
+    } else if (pairScore === 0) {
+      parts.push(`<div class="notice ok">過去 ${historyCount} 回と重複するペアなし</div>`);
     } else {
-      el.innerHTML = `<div class="notice warn">過去のペア重複スコア: ${score}(小さいほど良い)</div>`;
+      parts.push(`<div class="notice warn">過去のペア重複スコア: ${pairScore}(小さいほど良い)</div>`);
     }
+    if (hasAttrs) {
+      if (attrScore < 0.01) {
+        parts.push('<div class="notice ok">属性が各グループにほぼ均等に配分されています</div>');
+      } else {
+        parts.push(`<div class="notice warn">属性バランス偏差: ${attrScore.toFixed(2)}(小さいほど均等)</div>`);
+      }
+    }
+    el.innerHTML = parts.join('');
   }
 
   function renderStats(students, groups) {
@@ -494,7 +655,13 @@
       const body = document.createElement('div');
       body.style.marginTop = '8px';
       body.style.fontSize = '0.85rem';
-      body.innerHTML = entry.groups.map((g, i) => `<div><b>G${i+1}:</b> ${g.join(', ')}</div>`).join('');
+      body.innerHTML = entry.groups.map((g, i) => {
+        const items = g.map(s => {
+          if (typeof s === 'object') return s.name ? `${s.id}(${s.name})` : String(s.id);
+          return String(s);
+        });
+        return `<div><b>G${i+1}:</b> ${items.join(', ')}</div>`;
+      }).join('');
       detail.appendChild(body);
       const actions = document.createElement('div');
       actions.style.display = 'flex';
@@ -524,11 +691,12 @@
       const groupCount = getGroupCount(students.length);
       const history = loadHistory();
       const pairCounts = buildPairCounts(history);
-      const { groups, score } = generateBestAssignment(students, groupCount, pairCounts);
+      const { groups, pairScore, attrScore } = generateBestAssignment(students, groupCount, pairCounts);
+      const hasAttrs = Object.keys(collectAttrValues(students)).length > 0;
       currentResult = { students, groups, date: new Date().toISOString() };
       $('result').classList.remove('hidden');
       renderGroups(groups);
-      renderNotice(score, history.length);
+      renderNotice(pairScore, attrScore, history.length, hasAttrs);
       renderStats(students, groups);
       $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
@@ -556,6 +724,41 @@
       renderHistory();
     }
   });
+
+  // --- Roster helpers ---
+  const ROSTER_SAMPLE = `番号,氏名,性別,レベル
+1,山田太郎,男,A
+2,佐藤花子,女,B
+3,鈴木一郎,男,A
+4,高橋美咲,女,A
+5,田中健太,男,B
+6,伊藤彩,女,A
+7,渡辺翔,男,B
+8,中村優,女,B`;
+
+  $('roster-sample').addEventListener('click', () => {
+    if ($('roster-text').value.trim() && !confirm('現在の入力を上書きしますか?')) return;
+    $('roster-text').value = ROSTER_SAMPLE;
+  });
+
+  $('roster-save').addEventListener('click', () => {
+    const text = $('roster-text').value.trim();
+    if (!text) { alert('名簿が空です'); return; }
+    localStorage.setItem(ROSTER_KEY, text);
+    alert('名簿を保存しました');
+  });
+
+  $('roster-load').addEventListener('click', () => {
+    const saved = localStorage.getItem(ROSTER_KEY);
+    if (!saved) { alert('保存された名簿がありません'); return; }
+    $('roster-text').value = saved;
+  });
+
+  // Auto-load saved roster into textarea (non-destructive: only if empty)
+  const savedRoster = localStorage.getItem(ROSTER_KEY);
+  if (savedRoster && !$('roster-text').value.trim()) {
+    $('roster-text').value = savedRoster;
+  }
 
   // Initial render
   renderHistory();
